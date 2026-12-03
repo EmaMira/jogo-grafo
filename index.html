@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GraphArena — Inscrição e Ranking</title>
+  <!-- Biblioteca para gerar QR Code -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      max-width: 900px;
+      width: 100%;
+    }
+    h1, h2 {
+      text-align: center;
+      color: #38bdf8;
+    }
+    .grid-professor {
+      display: grid;
+      grid-template-columns: 1fr 1.5fr;
+      gap: 24px;
+      margin-top: 20px;
+    }
+    @media (max-width: 768px) {
+      .grid-professor {
+        grid-template-columns: 1fr;
+      }
+    }
+    .card {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    }
+    #qrcode {
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 8px;
+      display: inline-block;
+      margin: 16px auto;
+    }
+    .qr-wrapper {
+      text-align: center;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px;
+      margin: 12px 0;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #0284c7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #0369a1;
+    }
+    .btn-danger {
+      background: #dc2626;
+      margin-top: 16px;
+      font-size: 14px;
+      padding: 8px;
+    }
+    .btn-danger:hover {
+      background: #b91c1c;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    th, td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid #334155;
+    }
+    th {
+      color: #94a3b8;
+    }
+    .badge-pos {
+      background: #38bdf8;
+      color: #0f172a;
+      font-weight: bold;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .hidden {
+      display: none;
+    }
+    .status-msg {
+      margin-top: 12px;
+      text-align: center;
+      color: #4ade80;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>GraphArena — Teoria dos Grafos</h1>
+
+    <!-- VISÃO DO PROFESSOR (Padrão) -->
+    <div id="view-professor" class="grid-professor">
+      <div class="card qr-wrapper">
+        <h2>Inscrição das Equipes</h2>
+        <p>Aponte a câmera do celular para cadastrar sua equipe:</p>
+        <div id="qrcode"></div>
+        <p style="font-size: 12px; color: #94a3b8; word-break: break-all;" id="link-aluno-texto"></p>
+      </div>
+
+      <div class="card">
+        <h2>Ranking ao Vivo (<span id="total-equipes">0</span> equipes)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Posição</th>
+              <th>Equipe</th>
+              <th>Pontuação</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-ranking">
+            <tr>
+              <td colspan="3" style="text-align: center; color: #94a3b8;">Aguardando inscrição das equipes...</td>
+            </tr>
+          </tbody>
+        </table>
+        <button class="btn-danger" onclick="limparSala()">Limpar Equipes da Sala</button>
+      </div>
+    </div>
+
+    <!-- VISÃO DO ALUNO (Acesso via QR Code) -->
+    <div id="view-aluno" class="card hidden" style="max-width: 450px; margin: 30px auto;">
+      <h2>Cadastrar Equipe</h2>
+      <p>Digite o nome da sua equipe para entrar no ranking da turma:</p>
+      <input type="text" id="nome-equipe" placeholder="Ex: Grafos Hamiltonianos" maxlength="30" />
+      <button onclick="registrarEquipe()">Entrar no Jogo</button>
+      <div id="msg-sucesso" class="status-msg hidden"></div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK (Compatibilidade simples via CDN) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+  <script>
+    // 1. Configuração apontando para o seu Realtime Database
+    const firebaseConfig = {
+      databaseURL: "https://jogo-grafo-default-rtdb.firebaseio.com"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const equipesRef = db.ref("equipes");
+
+    // 2. Verifica se o acesso veio pelo QR Code (?modo=aluno)
+    const params = new URLSearchParams(window.location.search);
+    const isAluno = params.get("modo") === "aluno";
+
+    if (isAluno) {
+      document.getElementById("view-professor").classList.add("hidden");
+      document.getElementById("view-aluno").classList.remove("hidden");
+    } else {
+      // Gera o QR Code apontando para a mesma página com ?modo=aluno
+      const urlBase = window.location.href.split("?")[0];
+      const urlAluno = `${urlBase}?modo=aluno`;
+      document.getElementById("link-aluno-texto").innerText = urlAluno;
+
+      new QRCode(document.getElementById("qrcode"), {
+        text: urlAluno,
+        width: 200,
+        height: 200,
+        colorDark: "#0f172a",
+        colorLight: "#ffffff"
+      });
+
+      // 3. Escuta em tempo real as equipes inscritas e atualiza o ranking
+      equipesRef.on("value", (snapshot) => {
+        const dados = snapshot.val();
+        const tbody = document.getElementById("tabela-ranking");
+        const totalSpan = document.getElementById("total-equipes");
+
+        if (!dados) {
+          totalSpan.innerText = "0";
+          tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #94a3b8;">Aguardando inscrição das equipes...</td></tr>`;
+          return;
+        }
+
+        // Converte objeto em lista e ordena da maior pontuação para a menor
+        const listaEquipes = Object.entries(dados)
+          .map(([id, info]) => ({ id, ...info }))
+          .sort((a, b) => (b.pontos || 0) - (a.pontos || 0));
+
+        totalSpan.innerText = listaEquipes.length;
+        tbody.innerHTML = "";
+
+        listaEquipes.forEach((equipe, index) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td><span class="badge-pos">${index + 1}º</span></td>
+            <td><strong>${equipe.nome}</strong></td>
+            <td>${equipe.pontos || 0} pts</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      });
+    }
+
+    // 4. Função chamada pelo aluno ao clicar em "Entrar no Jogo"
+    function registrarEquipe() {
+      const input = document.getElementById("nome-equipe");
+      const nome = input.value.trim();
+
+      if (!nome) {
+        alert("Por favor, digite o nome da equipe.");
+        return;
+      }
+
+      const novaEquipeRef = equipesRef.push();
+      novaEquipeRef.set({
+        nome: nome,
+        pontos: 0,
+        criadoEm: Date.now()
+      }).then(() => {
+        // Salva o ID da equipe no navegador do aluno para atualizar pontos depois
+        localStorage.setItem("equipeId", novaEquipeRef.key);
+        localStorage.setItem("equipeNome", nome);
+
+        input.disabled = true;
+        const msg = document.getElementById("msg-sucesso");
+        msg.innerText = `Equipe "${nome}" inscrita com sucesso! Já aparece no telão do professor.`;
+        msg.classList.remove("hidden");
+      }).catch((err) => {
+        alert("Erro ao conectar com o Firebase: " + err.message);
+      });
+    }
+
+    // 5. Função para o professor zerar a sala antes de uma nova aula
+    function limparSala() {
+      if (confirm("Deseja remover todas as equipes inscritas e reiniciar o ranking?")) {
+        equipesRef.remove();
+      }
+    }
+
+    // 6. Função auxiliar para somar pontos da equipe durante o jogo
+    function adicionarPontosEquipe(pontosGanhos) {
+      const equipeId = localStorage.getItem("equipeId");
+      if (!equipeId) return;
+
+      const pontosRef = firebase.database().ref(`equipes/${equipeId}/pontos`);
+      pontosRef.transaction((pontosAtuais) => (pontosAtuais || 0) + pontosGanhos);
+    }
+  </script>
+</body>
+</html>
